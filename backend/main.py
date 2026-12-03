@@ -272,3 +272,29 @@ def ai_vision(body: dict):
         return {"answer":answer}
     except RuntimeError as exc:
         raise HTTPException(503,str(exc))
+
+@app.post('/api/ai/audio')
+def ai_audio(body: dict):
+    import os
+    import requests
+    offer = body.get("sdp", "")
+    if not isinstance(offer,str) or not offer.startswith("v=0") or len(offer)>100000:
+        raise HTTPException(422,"Invalid audio offer")
+    key = os.getenv("OPENAI_API_KEY")
+    if not key:
+        raise HTTPException(503,"Audio service not configured")
+    try:
+        with paper_lock:
+            ctx = context(stored_candles(),dict(paper_account))
+            ctx["activity"] = paper_history[-5:]
+        session = {"type":"realtime","model":os.getenv("OPENAI_REALTIME_MODEL","gpt-realtime"),
+                   "instructions":"Explain this simulated workstation snapshot. Never execute trades. "+json.dumps(ctx),
+                   "audio":{"output":{"voice":"marin"}}}
+        response = requests.post("https://api.openai.com/v1/realtime/calls",
+            headers={"Authorization":"Bearer "+key},
+            files={"sdp":(None,offer,"application/sdp"),"session":(None,json.dumps(session),"application/json")},
+            timeout=30)
+        response.raise_for_status()
+        return {"sdp":response.text}
+    except Exception:
+        raise HTTPException(503,"Live audio session unavailable")
