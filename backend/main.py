@@ -170,3 +170,24 @@ async def market(websocket: WebSocket):
             await asyncio.sleep(POLL_SECONDS)
     except (WebSocketDisconnect, RuntimeError):
         pass
+
+@app.websocket('/ws/quotes')
+async def quotes(websocket: WebSocket):
+    """Forward actual Yahoo quote messages; do not label polling as streaming."""
+    await websocket.accept()
+    try:
+        async with yf.AsyncWebSocket(verbose=False) as upstream:
+            await upstream.subscribe([SYMBOL])
+            async def forward(message):
+                if message.get('id') == SYMBOL and message.get('price') is not None:
+                    await websocket.send_json({'status':'streaming', 'source':'Yahoo Finance WebSocket',
+                                               'received_at':utc_now(), 'quote':message})
+            await websocket.send_json({'status':'subscribed', 'source':'Yahoo Finance WebSocket'})
+            await upstream.listen(forward)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    except Exception as exc:
+        try:
+            await websocket.send_json({'status':'error','message':str(exc)})
+        except Exception:
+            pass
