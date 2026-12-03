@@ -152,12 +152,59 @@ onMounted(() => {
   }, 1000);
 });
 onUnmounted(() => {pauseReplay(); quoteSocket?.close(); socket?.close(); clearInterval(timer); chart?.remove(); resizeObserver?.disconnect();});
+
+const aiResult=ref(null), aiError=ref(''), aiBusy=ref(false), autoBot=ref(false);
+const question=ref('What do the current indicators mean?'), chatAnswer=ref(''), visionAnswer=ref('');
+const voiceStatus=ref('Disconnected'), voiceText=ref(''), audioElement=ref(null);
+let botTimer, peer, mic, voiceTimer;
+async function aiPost(path, body={}) {
+  const response=await fetch(apiBase+'/api/ai/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.detail || 'AI request failed');
+  return data;
+}
+async function decide(){
+  if(aiBusy.value || replay.value) return;
+  aiBusy.value=true; aiError.value='';
+  try { aiResult.value=await aiPost('decision?short='+shortWindow.value+'&long='+longWindow.value); }
+  catch(e){aiError.value=e.message; autoBot.value=false;}
+  finally{aiBusy.value=false;}
+}
+watch(autoBot, enabled=>{clearInterval(botTimer); if(enabled){decide();botTimer=setInterval(decide,20000);}});
+watch(replay, enabled=>{if(enabled)autoBot.value=false;});
+async function askChat(){try{aiError.value='';chatAnswer.value='Waiting…';chatAnswer.value=(await aiPost('chat',{question:question.value})).answer;}catch(e){chatAnswer.value='';aiError.value=e.message;}}
+async function analyzeChart(){try{aiError.value='';visionAnswer.value='Waiting…';visionAnswer.value=(await aiPost('vision',{image:chart.takeScreenshot().toDataURL('image/png')})).answer;}catch(e){visionAnswer.value='';aiError.value=e.message;}}
+function stopVoice(status='Disconnected'){
+  clearTimeout(voiceTimer); const old=peer;peer=null;if(old)old.close();
+  mic?.getTracks().forEach(t=>t.stop());mic=null;
+  if(audioElement.value)audioElement.value.srcObject=null;
+  voiceStatus.value=status;
+}
+async function startVoice(){
+  stopVoice();voiceStatus.value='Connecting';voiceText.value='';
+  try{
+    const p=new RTCPeerConnection();peer=p;
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(peer!==p){stream.getTracks().forEach(t=>t.stop());return;}
+    mic=stream;stream.getTracks().forEach(t=>p.addTrack(t,stream));
+    p.ontrack=e=>{if(audioElement.value)audioElement.value.srcObject=e.streams[0];};
+    p.onconnectionstatechange=()=>{if(peer!==p)return;if(['failed','disconnected','closed'].includes(p.connectionState))stopVoice('Audio connection failed');};
+    const dc=p.createDataChannel('oai-events');
+    dc.onopen=()=>{if(peer===p){clearTimeout(voiceTimer);voiceStatus.value='Connected — speak now';}};
+    dc.onmessage=e=>{if(peer!==p)return;const event=JSON.parse(e.data);if(event.type==='error')stopVoice('Audio session error');if(event.type==='response.output_audio_transcript.delta')voiceText.value+=event.delta;};
+    voiceTimer=setTimeout(()=>{if(peer===p)stopVoice('Audio connection timed out');},45000);
+    await p.setLocalDescription(await p.createOffer());
+    const answer=await aiPost('audio',{sdp:p.localDescription.sdp});
+    if(peer===p)await p.setRemoteDescription({type:'answer',sdp:answer.sdp});
+  }catch(e){stopVoice('Audio failed: '+e.message);}
+}
+onUnmounted(()=>{clearInterval(botTimer);stopVoice();});
 </script>
 
 <template>
   <main>
-    <nav class="topbar"><div class="brand-mark">✦</div><div class="brand-name">NOVA<span>TERMINAL</span></div><div class="nav-divider"></div><span class="nav-caption">MARKET INTELLIGENCE / WORKSTATION</span><div class="nav-spacer"></div><span class="market-chip"><span class="live-dot"></span> AAPL · NASDAQ</span><span class="nav-version">v 4.2</span></nav>
-    <header><div><p class="eyebrow">/ STRATEGY OPERATIONS CENTER &nbsp;·&nbsp; ASSIGNMENT 4.2</p><h1>Trade smarter<span class="headline-period">.</span><br/><span class="gradient-title">See further.</span></h1><p>Apple Inc. <span class="header-separator">/</span> NASDAQ: AAPL <span class="header-separator">/</span> 1-minute market observations</p></div><span class="pill">{{ status }}</span></header>
+    <nav class="topbar"><div class="brand-mark">✦</div><div class="brand-name">NOVA<span>TERMINAL</span></div><div class="nav-divider"></div><span class="nav-caption">MARKET INTELLIGENCE / WORKSTATION</span><div class="nav-spacer"></div><span class="market-chip"><span class="live-dot"></span> AAPL · NASDAQ</span><span class="nav-version">v 4.3</span></nav>
+    <header><div><p class="eyebrow">/ STRATEGY OPERATIONS CENTER &nbsp;·&nbsp; ASSIGNMENT 4.3</p><h1>Trade smarter<span class="headline-period">.</span><br/><span class="gradient-title">See further.</span></h1><p>Apple Inc. <span class="header-separator">/</span> NASDAQ: AAPL <span class="header-separator">/</span> 1-minute market observations</p></div><span class="pill">{{ status }}</span></header>
     <div class="section-label"><span>01</span> MARKET TELEMETRY <div class="section-rule"></div> <span class="section-meta">LIVE WORKSPACE</span></div>
     <section class="panel"><h2>Yahoo quote stream</h2><p>{{ quoteStatus }} · Last price: {{ quotePrice }} · Received: {{ quoteReceived }}</p><p>Quote stream is separate from historical OHLCV polling.</p></section><section class="metrics">
       <div><label>DATA SOURCE</label><strong>{{ source }}</strong></div>
@@ -194,6 +241,18 @@ onUnmounted(() => {pauseReplay(); quoteSocket?.close(); socket?.close(); clearIn
         <div class="table-scroll"><table><thead><tr><th>Timestamp</th><th>Equity</th></tr></thead><tbody><tr v-for="(point, i) in backtest.equity_curve.filter((_,i) => i % Math.max(1,Math.ceil(backtest.equity_curve.length/15)) === 0 || i === backtest.equity_curve.length-1)" :key="i"><td>{{ new Date(point.time).toLocaleString() }}</td><td>${{ point.equity.toLocaleString() }}</td></tr></tbody></table></div>
       </template>
     </section>
+    <div class="section-label"><span>04</span> AI OPERATIONS <div class="section-rule"></div> PAPER ONLY</div>
+    <section class="panel"><h2>AI trading bot</h2><p>Stored completed candles · separate simulated account · one share per entry · $1 fee</p>
+      <div class="settings"><button @click="decide" :disabled="aiBusy || replay">Check AI decision</button><button @click="autoBot=!autoBot" :disabled="replay">{{autoBot?'Stop automatic bot':'Start automatic bot'}}</button></div>
+      <p v-if="aiBusy">Requesting model decision…</p>
+      <template v-if="aiResult"><h3>{{aiResult.decision}} · {{aiResult.action}}</h3><p>{{aiResult.explanation}}</p><p v-if="aiResult.indicator">SMA signal: {{aiResult.indicator.signal}} · {{aiResult.indicator.time}}</p>
+      <div class="metrics account"><div v-for="(value,key) in aiResult.account" :key="key"><label>{{key}}</label><strong>{{Number(value).toFixed(2)}}</strong></div></div>
+      <h3>AI activity</h3><div class="table-scroll"><table><thead><tr><th>Time</th><th>Decision</th><th>Action</th><th>Explanation</th></tr></thead><tbody><tr v-for="(entry,i) in aiResult.history" :key="i"><td>{{entry.time}}</td><td>{{entry.decision}}</td><td>{{entry.action}}</td><td>{{entry.explanation}}</td></tr></tbody></table></div></template>
+      <p v-if="aiError" class="notice">{{aiError}}</p>
+    </section>
+    <section class="panel"><h2>AI workstation chat</h2><div class="settings"><input v-model="question" aria-label="Ask AI" style="width:70%"/><button @click="askChat">Ask AI</button></div><p style="white-space:pre-wrap">{{chatAnswer}}</p></section>
+    <section class="panel"><h2>Chart vision</h2><button @click="analyzeChart">Analyze chart image</button><p style="white-space:pre-wrap">{{visionAnswer}}</p></section>
+    <section class="panel"><h2>Live voice</h2><p>{{voiceStatus}}</p><button @click="startVoice" :disabled="voiceStatus==='Connecting' || voiceStatus.startsWith('Connected')">Start live voice</button> <button @click="stopVoice()">End voice</button><audio ref="audioElement" autoplay controls></audio><p>{{voiceText}}</p></section>
     <p class="notice" v-if="message">Feed notice: {{ message }}</p>
     <p class="footer">Educational dashboard · Not investment advice · Yahoo Finance intraday data may be delayed or unavailable. A WebSocket from the backend does not prove a live Yahoo tick stream.</p>
   </main>
