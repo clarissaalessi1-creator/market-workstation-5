@@ -1,39 +1,34 @@
-# Assignment 4 — Part 4.1 Corrections and Part 4.2 Report
+# Assignment 4 — Part 4.2: Indicators, Simulated Trading, and Backtesting
 
-## Completed work
-Expanded the Part 4.1 AAPL market workstation with configurable short/long simple moving averages, crossover signals, long-only simulated execution, order/fill history, cash and position tracking, realized/unrealized profit and loss, and historical equity/drawdown/return results. The Vue dashboard displays SMA overlays and backtest results. FastAPI exposes `GET /api/backtest?short=10&long=30`.
+## Repository and implementation commit
+- Repository: https://github.com/clarissaalessi1-creator/market-workstation-5
+- Implementation commit: `04e69e3eaf4d5cc42aa97f2aae09aae15dc3a7be` (subsequent report-only commit differs).
+- Demonstration: https://drive.google.com/file/d/18yxrVTzp8qoUnVd_sAxu5tA1w6-d_msY/view?usp=sharing
 
-## Design and assumptions
-The strategy uses **only completed one-minute candles**. SMAs are computed on candle closes. A cross above generates a buy signal, and a cross below generates a sell signal. A signal at candle close is executed at the **next completed candle's open** to avoid same-bar lookahead. One long position maximum, integer shares, initial cash $10,000, fixed $1 fee per fill, no margin, short selling, interest, or slippage. A signal at the end of the available history is not filled. Open positions are marked to the last completed close. Unrealized P/L includes entry fee in cost basis; realized P/L includes entry and exit fees. Cash and positions represent the **simulated backtest**, not real brokerage orders.
+## Workstation and strategy
+NOVA TERMINAL extends the AAPL one-minute market workstation from Part 4.1. The Vue dashboard displays candlesticks, volume, configurable short and long simple moving averages (default 10 and 30), and buy/sell crossover markers. The FastAPI endpoint `/api/backtest?short=5&long=20` recalculates the strategy from stored historical candles. The dashboard displays simulated order status, fills, cash, shares, realized and unrealized P/L, equity, return and maximum drawdown.
 
-## Verification
-`python -m unittest backend.test_strategy -v` passed three tests: a hand-calculated SMA reference ([1,2,3,4,5,6], 3-period SMA => [undefined,undefined,2,3,4,5]); batch vs prefix/incremental SMA agreement; and a known trading/accounting example. In the example with $100 initial cash and $1 per-fill fee, buy 6 shares at $14 and sell 6 at $7 gives final cash $49 and realized P/L -$51. The test also confirms an unfinished final candle does not execute a trade. GitHub Actions is configured to rerun unit tests and frontend build on push/pull request.
+## Execution and accounting assumptions
+Only completed candles enter the strategy. Each SMA is the arithmetic mean of the most recent N completed closes; no value is emitted before N observations. A buy crossover occurs when the short SMA moves from at or below the long SMA to above it; a sell crossover reverses that relationship. A signal at candle close creates an eligible order for the next completed candle's open, not the current open. The final pending order remains unfilled. Starting cash is $10,000, fees are $1 per fill, and the strategy holds at most one long position with whole shares and no leverage. Entry fees are included in cost basis; exit fees reduce sale proceeds. Unrealized P/L is marked at the last completed close. Equity equals cash plus marked position value; return is relative to starting equity, and drawdown measures the largest peak-to-trough percentage decline. Unfinished candles may appear on the price chart but do not affect strategy signals or fills.
 
-**Manual verification:** The dashboard displayed SMA overlays and simulated trades; recorded playback was reported working. The updated recording is linked below. GitHub Actions success and uninterrupted quote delivery remain unverified. A browser automation suite has **not** been implemented.
+## Verification and evidence
+On December 3, 2026, local Python test discovery returned **7 tests, OK**, and the Chromium browser test returned **1 passed (3.4 seconds)**. GitHub Actions run 19 completed successfully: https://github.com/clarissaalessi1-creator/market-workstation-5/actions/runs/47188662422
 
-## Limitations
-Yahoo Finance intraday history may be delayed, incomplete, or revised. Backtests on a short single-symbol sample do not establish profitability or predictive ability. Next-bar open is a simplified execution assumption; no bid/ask spread, slippage, market impact, partial fills, or taxes. No benchmark, out-of-sample evaluation, or corporate-action validation. The backtest is recalculated from stored completed candles; it is not a live broker account. Crossover calculations use finalized stored values and therefore a retrospective revision could change historical signals.
+- Independent SMA reference: Python's standard-library `statistics.mean` over explicit rolling slices, compared with the production SMA for windows 2 and 3. A hand-calculated three-period reference also checks warm-up and values. Independent sign-change comparisons verify crossover signals.
+- Incremental calculation: `RollingSMA.update` consumes one close at a time using a bounded queue and running sum. Its outputs are compared with the batch interface and independent reference. Prefix backtests also check that adding later observations does not change earlier indicator outputs.
+- Accounting: with $100 cash and $1 fee, a buy at $14 purchases 7 shares and leaves $1 cash. At a $14 mark, equity is $99 and unrealized P/L is -$1. Selling at $7 yields $48 net proceeds and $49 final cash, and realized P/L is -$51. Tests also check pending versus filled orders and exclude an unfinished final candle.
+- Browser verification: Playwright uses deterministic mocked API responses to check dashboard rendering, parameter changes, validation errors, and playback controls. It is a UI smoke test, not a live Yahoo integration test.
+- Manual verification: the dashboard displayed 3,578 completed candles and 148 crossovers with default 10/30 parameters in a local screenshot. Changing to 5/20 and running the backtest was reported successful. The demonstration is linked above.
+- Push-time CI runs Python tests, frontend build and Chromium browser tests.
 
-## Supporting documents
-- `README.md` — setup and system overview
-- `docs/design-notes.md` — architecture notes
-- `backend/strategy.py` — signal and accounting logic
-- `backend/test_strategy.py` — reproducible verification tests
-- `.github/workflows/checks.yml` — push-time automated checks
+## Interpretation and limitations
+The backtest demonstrates reproducible strategy and accounting behavior under the stated assumptions, not future profitability. It uses finalized stored historical candles, so late arrivals or retrospective revisions can change historical results; it does not reconstruct the exact information receipt timeline. Next-bar open execution avoids same-bar lookahead but assumes execution at the recorded open without spread, slippage, market impact, partial fills or taxes. The single-symbol sample is not an out-of-sample evaluation. The simulated account is a historical strategy simulation, not a live brokerage account. Part 4.1's separate quote stream and recorded candle playback remain in the application; continuous upstream quote delivery is not established by the earlier screenshot.
 
-## GitHub repository
-https://github.com/clarissaalessi1-creator/market-workstation-5
-
-## Submitted commit
-`6337769be8818d602128efb8777f8b33294e5642` (implementation commit; subsequent report-only commit may differ)
-
-## Demonstration video (30–60 seconds)
-Previous demonstration: https://drive.google.com/file/d/1abLwA35LG2a3vnb7H_TRtXZ3ReIF9H00/view?usp=sharing
-
-Updated Part 4.1 demonstration (December 3, 2026): https://drive.google.com/file/d/1moCC-I9ZNWPGs969NtIqG2yxKFcYSYfk/view?usp=sharing
-
-## Corrections addressing Part 4.1 feedback
-- Added a separate Yahoo upstream quote WebSocket and visible quote receipt status. Historical OHLCV still uses polling. On December 3, the browser displayed a received AAPL quote of $344.64 at 9:58:05 AM ET. At 10:08 AM the quote timestamp was unchanged, so uninterrupted streaming is not established by that screenshot. Historical polling separately displayed 3,308 stored candles and a current one-minute bar.
-- Recorded playback advances stored completed candles sequentially, with pause, resume, step and exit controls. This is candle playback, not original tick/event timing replay.
-- Added isolated SQLite regression tests in `backend/test_ingestion.py` for duplicate, revision and late-arrival behavior. CI installs backend requirements before discovery. Local test discovery and recorded playback were reported successful during manual verification.
-- GitHub Actions: https://github.com/clarissaalessi1-creator/market-workstation-5/actions
+## Supporting files
+- `backend/strategy.py` — SMA, crossover, simulated orders/fills and accounting
+- `backend/test_strategy.py` — indicator and accounting verification
+- `backend/test_ingestion.py` — duplicate, revision and late-arrival checks
+- `frontend/src/App.vue` — dashboard and controls
+- `frontend/tests/dashboard.spec.cjs` — browser smoke test
+- `.github/workflows/checks.yml` — automated checks on pushes and pull requests
+- `README.md` and `docs/design-notes.md` — setup and architecture
