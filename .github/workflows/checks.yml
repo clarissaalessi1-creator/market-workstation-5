@@ -17,3 +17,16 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+      - run: npm install --no-save --package-lock=false @playwright/test@1.51.1
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Browser tests
+        working-directory: frontend
+        run: |
+          npm run dev > /tmp/nova-vite.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          npx playwright test tests/dashboard.spec.cjs
