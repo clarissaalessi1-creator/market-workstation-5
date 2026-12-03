@@ -1,4 +1,4 @@
-# Assignment 4 — Part 4.2 Report
+# Assignment 4 — Part 4.1 Corrections and Part 4.2 Report
 
 ## Completed work
 Expanded the Part 4.1 AAPL market workstation with configurable short/long simple moving averages, crossover signals, long-only simulated execution, order/fill history, cash and position tracking, realized/unrealized profit and loss, and historical equity/drawdown/return results. The Vue dashboard displays SMA overlays and backtest results. FastAPI exposes `GET /api/backtest?short=10&long=30`.
@@ -9,7 +9,7 @@ The strategy uses **only completed one-minute candles**. SMAs are computed on ca
 ## Verification
 `python -m unittest backend.test_strategy -v` passed three tests: a hand-calculated SMA reference ([1,2,3,4,5,6], 3-period SMA => [undefined,undefined,2,3,4,5]); batch vs prefix/incremental SMA agreement; and a known trading/accounting example. In the example with $100 initial cash and $1 per-fill fee, buy 6 shares at $14 and sell 6 at $7 gives final cash $49 and realized P/L -$51. The test also confirms an unfinished final candle does not execute a trade. GitHub Actions is configured to rerun unit tests and frontend build on push/pull request.
 
-**Still to verify manually:** Launch backend/frontend, confirm chart overlays and browser behavior, inspect backtest results on actual stored AAPL data, verify GitHub Actions run, and record the video. A browser automation suite has **not** been implemented.
+**Manual verification:** The dashboard displayed SMA overlays and simulated trades; recorded playback was reported working. The updated recording is linked below. GitHub Actions success and uninterrupted quote delivery remain unverified. A browser automation suite has **not** been implemented.
 
 ## Limitations
 Yahoo Finance intraday history may be delayed, incomplete, or revised. Backtests on a short single-symbol sample do not establish profitability or predictive ability. Next-bar open is a simplified execution assumption; no bid/ask spread, slippage, market impact, partial fills, or taxes. No benchmark, out-of-sample evaluation, or corporate-action validation. The backtest is recalculated from stored completed candles; it is not a live broker account. Crossover calculations use finalized stored values and therefore a retrospective revision could change historical signals.
@@ -25,15 +25,15 @@ Yahoo Finance intraday history may be delayed, incomplete, or revised. Backtests
 https://github.com/clarissaalessi1-creator/market-workstation-5
 
 ## Submitted commit
-`bee82d21eb9ac089e71e1b3fd8be0ee84de67e4a` (implementation commit; subsequent report-only commit may differ)
+`6337769be8818d602128efb8777f8b33294e5642` (implementation commit; subsequent report-only commit may differ)
 
 ## Demonstration video (30–60 seconds)
 Previous demonstration: https://drive.google.com/file/d/1abLwA35LG2a3vnb7H_TRtXZ3ReIF9H00/view?usp=sharing
 
-A new demonstration of the corrected features is still required.
+Updated Part 4.1 demonstration (December 3, 2026): https://drive.google.com/file/d/1moCC-I9ZNWPGs969NtIqG2yxKFcYSYfk/view?usp=sharing
 
 ## Corrections addressing Part 4.1 feedback
-- Added a separate Yahoo upstream quote WebSocket and visible quote receipt status. Historical OHLCV still uses polling. Actual upstream quote receipt has not yet been verified.
+- Added a separate Yahoo upstream quote WebSocket and visible quote receipt status. Historical OHLCV still uses polling. On December 3, the browser displayed a received AAPL quote of $344.64 at 9:58:05 AM ET. At 10:08 AM the quote timestamp was unchanged, so uninterrupted streaming is not established by that screenshot. Historical polling separately displayed 3,308 stored candles and a current one-minute bar.
 - Recorded playback advances stored completed candles sequentially, with pause, resume, step and exit controls. This is candle playback, not original tick/event timing replay.
-- Added isolated SQLite regression tests in `backend/test_ingestion.py` for duplicate, revision and late-arrival behavior. CI installs backend requirements before discovery. New test results and browser behavior remain to be verified.
+- Added isolated SQLite regression tests in `backend/test_ingestion.py` for duplicate, revision and late-arrival behavior. CI installs backend requirements before discovery. Local test discovery and recorded playback were reported successful during manual verification.
 - GitHub Actions: https://github.com/clarissaalessi1-creator/market-workstation-5/actions
