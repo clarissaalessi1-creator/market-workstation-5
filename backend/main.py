@@ -173,21 +173,38 @@ async def market(websocket: WebSocket):
 
 @app.websocket('/ws/quotes')
 async def quotes(websocket: WebSocket):
-    """Forward actual Yahoo quote messages; do not label polling as streaming."""
+    """Cancel the upstream listener when the browser disconnects."""
     await websocket.accept()
-    try:
+    async def wait_disconnect():
+        while True:
+            if (await websocket.receive())['type'] == 'websocket.disconnect':
+                return
+    async def stream():
         async with yf.AsyncWebSocket(verbose=False) as upstream:
             await upstream.subscribe([SYMBOL])
+            await websocket.send_json({'status':'subscribed', 'source':'Yahoo Finance WebSocket'})
             async def forward(message):
                 if message.get('id') == SYMBOL and message.get('price') is not None:
-                    await websocket.send_json({'status':'streaming', 'source':'Yahoo Finance WebSocket',
-                                               'received_at':utc_now(), 'quote':message})
-            await websocket.send_json({'status':'subscribed', 'source':'Yahoo Finance WebSocket'})
+                    try:
+                        await websocket.send_json({'status':'streaming', 'source':'Yahoo Finance WebSocket',
+                                                   'received_at':utc_now(), 'quote':message})
+                    except (WebSocketDisconnect, RuntimeError, OSError):
+                        raise asyncio.CancelledError()
             await upstream.listen(forward)
-    except (WebSocketDisconnect, RuntimeError):
+    tasks = [asyncio.create_task(wait_disconnect()), asyncio.create_task(stream())]
+    try:
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            if not task.cancelled():
+                task.result()
+    except (WebSocketDisconnect, RuntimeError, OSError):
         pass
     except Exception as exc:
         try:
             await websocket.send_json({'status':'error','message':str(exc)})
         except Exception:
             pass
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
