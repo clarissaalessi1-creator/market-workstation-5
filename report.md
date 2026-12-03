@@ -1,4 +1,4 @@
-# Assignment 4 — Part 4.2 Report (complete submission details before uploading)
+# Assignment 4 — Part 4.2 Report
 
 ## Completed work
 Expanded the Part 4.1 AAPL market workstation with configurable short/long simple moving averages, crossover signals, long-only simulated execution, order/fill history, cash and position tracking, realized/unrealized profit and loss, and historical equity/drawdown/return results. The Vue dashboard displays SMA overlays and backtest results. FastAPI exposes `GET /api/backtest?short=10&long=30`.
@@ -22,10 +22,18 @@ Yahoo Finance intraday history may be delayed, incomplete, or revised. Backtests
 - `.github/workflows/checks.yml` — push-time automated checks
 
 ## GitHub repository
-[ADD YOUR PUBLIC OR INSTRUCTOR-ACCESSIBLE REPOSITORY URL]
+https://github.com/clarissaalessi1-creator/market-workstation-5
 
 ## Submitted commit
-[ADD OUTPUT OF `git rev-parse HEAD` AFTER PUSH]
+`bee82d21eb9ac089e71e1b3fd8be0ee84de67e4a` (implementation commit; subsequent report-only commit may differ)
 
 ## Demonstration video (30–60 seconds)
-[ADD ACCESSIBLE VIDEO LINK SHOWING SMA LINES, PARAMETERS, SIMULATED ACCOUNT, AND TRADES]
+Previous demonstration: https://drive.google.com/file/d/1abLwA35LG2a3vnb7H_TRtXZ3ReIF9H00/view?usp=sharing
+
+A new demonstration of the corrected features is still required.
+
+## Corrections addressing Part 4.1 feedback
+- Added a separate Yahoo upstream quote WebSocket and visible quote receipt status. Historical OHLCV still uses polling. Actual upstream quote receipt has not yet been verified.
+- Recorded playback advances stored completed candles sequentially, with pause, resume, step and exit controls. This is candle playback, not original tick/event timing replay.
+- Added isolated SQLite regression tests in `backend/test_ingestion.py` for duplicate, revision and late-arrival behavior. CI installs backend requirements before discovery. New test results and browser behavior remain to be verified.
+- GitHub Actions: https://github.com/clarissaalessi1-creator/market-workstation-5/actions
