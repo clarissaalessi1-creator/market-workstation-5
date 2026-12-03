@@ -44,8 +44,8 @@ class StrategyTests(unittest.TestCase):
         for n in range(1,len(rows)+1):
             self.assertEqual(run_backtest(rows[:n],2,3)['indicators'], result['indicators'][:n])
         open_position = run_backtest(rows[:5],2,3,100,1)
-        self.assertEqual(open_position['account']['cash'],15)
-        self.assertEqual(open_position['account']['shares'],6)
+        self.assertEqual(open_position['account']['cash'],1)
+        self.assertEqual(open_position['account']['shares'],7)
         self.assertEqual(open_position['account']['unrealized_pnl'],-1)
         self.assertEqual(open_position['account']['total_equity'],99)
         self.assertEqual(open_position['orders'][0]['status'],'filled')
