@@ -112,7 +112,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title='Market Workstation', lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:5173', 'http://127.0.0.1:5173'], allow_methods=['GET'], allow_headers=['*'])
+app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:5173', 'http://127.0.0.1:5173'], allow_methods=['GET', 'POST'], allow_headers=['*'])
 
 
 @app.get('/api/health')
@@ -208,3 +208,67 @@ async def quotes(websocket: WebSocket):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+# Part 4.3: AI interaction with stored market context.
+from .ai_engine import context, checked_decision, model_reply, execute_checked
+from fastapi import HTTPException
+from threading import Lock
+
+paper_lock = Lock()
+paper_account = {"cash":10000.0,"shares":0,"cost_basis":0.0,"realized_pnl":0.0,"unrealized_pnl":0.0,"equity":10000.0}
+paper_history = []
+last_decision_time = None
+pending_decision = None
+
+@app.post('/api/ai/decision')
+def ai_decision(short: int = 10, long: int = 30):
+    global last_decision_time, pending_decision, paper_account
+    with paper_lock:
+        try:
+            ctx = context(stored_candles(), paper_account, short, long)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        stamp = ctx["indicator"]["time"]
+        price = float(ctx["recent_bars"][-1]["close"])
+        if pending_decision and stamp > pending_decision["time"]:
+            subsequent = next(b for b in ctx["recent_bars"] if b["candle_time"] > pending_decision["time"])
+            fill = execute_checked(pending_decision["result"], float(subsequent["open"]))
+            paper_account = fill["account"]
+            paper_history.append({"time":subsequent["candle_time"], **fill})
+            pending_decision = None
+        paper_account["unrealized_pnl"] = paper_account["shares"]*price-paper_account["cost_basis"]
+        paper_account["equity"] = paper_account["cash"]+paper_account["shares"]*price
+        if stamp == last_decision_time:
+            return {"decision":"HOLD","explanation":"Already checked this completed candle","action":"skipped duplicate","account":paper_account,"history":paper_history[-30:]}
+        ctx["account"] = dict(paper_account)
+        result = checked_decision(ctx)
+        last_decision_time = stamp
+        if result["action"] == "eligible":
+            pending_decision = {"time":stamp,"result":result}
+            result = {**result,"action":"pending next completed bar"}
+        paper_history.append({"time":stamp, **result})
+        return {**result,"indicator":ctx["indicator"],"history":paper_history[-30:]}
+
+@app.post('/api/ai/chat')
+def ai_chat(body: dict):
+    try:
+        with paper_lock:
+            ctx = context(stored_candles(), dict(paper_account))
+            ctx["activity"] = paper_history[-10:]
+        answer = model_reply([{"role":"system","content":"Explain this educational simulated workstation using the supplied data. Do not claim real trades or predict returns. Context: "+json.dumps(ctx)},
+                              {"role":"user","content":str(body.get("question",""))[:2000]}])
+        return {"answer":answer}
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(503, str(exc))
+
+@app.post('/api/ai/vision')
+def ai_vision(body: dict):
+    image = body.get("image","")
+    if not isinstance(image,str) or not image.startswith("data:image/png;base64,") or len(image)>6000000:
+        raise HTTPException(422,"Expected PNG chart image")
+    try:
+        answer = model_reply([{"role":"system","content":"Interpret the supplied chart image for educational purposes. Describe visible trends and indicators; state uncertainty."},
+            {"role":"user","content":[{"type":"text","text":"Explain this actual workstation chart."},{"type":"image_url","image_url":{"url":image}}]}])
+        return {"answer":answer}
+    except RuntimeError as exc:
+        raise HTTPException(503,str(exc))
