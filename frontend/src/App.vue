@@ -19,7 +19,8 @@ const apiBase = 'http://127.0.0.1:8001';
 const replay = ref(false);
 const replayIndex = ref(0);
 const replayTotal = ref(0);
-let replayRows = [], replayTimer, quoteSocket;
+let replayRows = [], replayTimer, quoteSocket, cachedRows = [];
+const replayError = ref('');
 const quoteStatus = ref('Connecting');
 const quotePrice = ref('—');
 const quoteReceived = ref('—');
@@ -32,6 +33,7 @@ async function runSimulation() {
     const response = await fetch(`${apiBase}/api/backtest?short=${shortWindow.value}&long=${longWindow.value}`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || 'Backtest failed');
+    if (replay.value) return;
     backtest.value = data;
     backtestError.value = '';
     const toPoints = (key) => data.indicators.filter(r => r[key] !== null).map(r => ({time:Math.floor(new Date(r.time).getTime()/1000),value:r[key]}));
@@ -65,17 +67,21 @@ function stepReplay() {
 }
 async function startReplay() {
   pauseReplay();
+  replayError.value = '';
   try {
-    const response = await fetch(`${apiBase}/api/candles`);
-    if (!response.ok) throw new Error('Unable to load recording');
-    const data = await response.json();
-    replayRows = data.candles.filter(r => r.is_complete).sort((a,b)=>Date.parse(a.candle_time)-Date.parse(b.candle_time));
+    let rows = cachedRows;
+    if (!rows.length) {
+      const response = await fetch(`${apiBase}/api/candles`);
+      if (!response.ok) throw new Error('Unable to load recording: HTTP '+response.status);
+      rows = (await response.json()).candles;
+    }
+    replayRows = rows.filter(r => Number(r.is_complete) === 1 || r.is_complete === true).sort((a,b)=>Date.parse(a.candle_time ?? a.time)-Date.parse(b.candle_time ?? b.time));
     if (!replayRows.length) throw new Error('No recorded completed candles available');
     replay.value = true; replayIndex.value = 0; replayTotal.value = replayRows.length;
     backtest.value = null; shortSeries.setData([]); longSeries.setData([]);
     mode.value = 'Recorded candle playback'; status.value = 'Playback'; message.value = '';
     showCandles([]); stepReplay(); resumeReplay();
-  } catch (error) { message.value = error.message; }
+  } catch (error) { replayError.value = error.message; pauseReplay(); }
 }
 function resumeReplay() { pauseReplay(); if (replay.value) replayTimer = setInterval(stepReplay, 200); }
 function stopReplay() { pauseReplay(); replay.value = false; loadStored(); }
@@ -85,6 +91,7 @@ async function loadStored() {
     const response = await fetch(`${apiBase}/api/candles`);
     if (!response.ok) throw new Error('Unable to retrieve stored candles');
     const data = await response.json();
+    cachedRows = data.candles;
     showCandles(data.candles);
     mode.value = 'Stored observations loaded (snapshot)';
   } catch (error) { message.value = error.message; }
@@ -113,7 +120,8 @@ function connect() {
     source.value = data.source ?? 'Yahoo Finance';
     receivedAt.value = data.received_at ? new Date(data.received_at).toLocaleString() : '—';
     message.value = data.message ?? '';
-    showCandles(data.candles ?? []);
+    cachedRows = data.candles ?? [];
+    showCandles(cachedRows);
     mode.value = data.status === 'receiving' ? 'Yahoo Finance polling (not a verified tick stream)' : 'Stored-data fallback';
   };
   socket.onerror = () => { if (replay.value) return; status.value = 'WebSocket error'; };
@@ -157,7 +165,7 @@ onUnmounted(() => {pauseReplay(); quoteSocket?.close(); socket?.close(); clearIn
       <div><label>STORED CANDLES</label><strong>{{ count }}</strong></div>
     </section>
     <div class="section-label"><span>02</span> PRICE ACTION <div class="section-rule"></div><span class="section-meta">OHLCV / SMA OVERLAY</span></div>
-    <section class="panel chart-panel"><div class="panel-title"><div><span class="mini-label">CHART / 01</span><h2>AAPL <span class="muted-heading">/ Candlesticks & Volume</span></h2></div><button @click="loadStored">↻ &nbsp; Load stored data</button></div><div class="settings"><button @click="startReplay">Start recorded playback</button><template v-if="replay"><button @click="pauseReplay">Pause</button><button @click="resumeReplay">Resume</button><button @click="stepReplay">Step</button><button @click="stopReplay">Exit playback</button><span>{{ replayIndex }} / {{ replayTotal }} recorded candles</span></template></div><div ref="chartContainer" class="chart"></div></section>
+    <section class="panel chart-panel"><div class="panel-title"><div><span class="mini-label">CHART / 01</span><h2>AAPL <span class="muted-heading">/ Candlesticks & Volume</span></h2></div><button @click="loadStored">↻ &nbsp; Load stored data</button></div><div class="settings"><button @click="startReplay">Start recorded playback</button><template v-if="replay"><button @click="pauseReplay">Pause</button><button @click="resumeReplay">Resume</button><button @click="stepReplay">Step</button><button @click="stopReplay">Exit playback</button><span>{{ replayIndex }} / {{ replayTotal }} recorded candles</span></template></div><p v-if="replayError" class="notice">Playback error: {{ replayError }}</p><div ref="chartContainer" class="chart"></div></section>
     <div class="section-label"><span>03</span> STRATEGY ENGINE <div class="section-rule"></div><span class="section-meta">SIMULATION / BACKTEST</span></div>
     <section class="panel simulation">
       <div class="panel-title"><div><span class="mini-label">STRATEGY / 01</span><h2>SMA crossover <span class="muted-heading">/ Backtesting Lab</span></h2></div><button @click="runSimulation">▶ &nbsp; Run backtest</button></div>
