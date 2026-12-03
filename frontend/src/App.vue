@@ -19,7 +19,10 @@ const apiBase = 'http://127.0.0.1:8001';
 const replay = ref(false);
 const replayIndex = ref(0);
 const replayTotal = ref(0);
-let replayRows = [], replayTimer;
+let replayRows = [], replayTimer, quoteSocket;
+const quoteStatus = ref('Connecting');
+const quotePrice = ref('—');
+const quoteReceived = ref('—');
 let shortSeries, longSeries;
 let chart, candleSeries, volumeSeries, socket, timer, resizeObserver;
 
@@ -87,6 +90,19 @@ async function loadStored() {
   } catch (error) { message.value = error.message; }
 }
 
+function connectQuotes() {
+  quoteSocket = new WebSocket('ws://127.0.0.1:8001/ws/quotes');
+  quoteSocket.onmessage = event => {
+    const data = JSON.parse(event.data);
+    quoteStatus.value = data.status === 'streaming' ? 'Receiving Yahoo quotes' : data.status === 'subscribed' ? 'Subscribed — awaiting quote' : (data.message || data.status);
+    if (data.quote) {
+      quotePrice.value = Number(data.quote.price).toFixed(2);
+      quoteReceived.value = new Date(data.received_at).toLocaleString();
+    }
+  };
+  quoteSocket.onerror = () => { quoteStatus.value = 'Quote connection error'; };
+  quoteSocket.onclose = () => { quoteStatus.value = 'Quote stream disconnected'; };
+}
 function connect() {
   socket = new WebSocket('ws://127.0.0.1:8001/ws/market');
   socket.onopen = () => { status.value = 'Connected to backend'; message.value = ''; };
@@ -117,6 +133,7 @@ onMounted(() => {
   chart.priceScale('right').applyOptions({scaleMargins:{top:0.08,bottom:0.27}});
   chart.priceScale('volume').applyOptions({scaleMargins:{top:0.78,bottom:0}});
   loadStored().then(connect);
+  connectQuotes();
   timer = setInterval(() => {
     if (latestBar.value !== '—') {
       const match = latestBar.value;
@@ -124,7 +141,7 @@ onMounted(() => {
     }
   }, 1000);
 });
-onUnmounted(() => {pauseReplay(); socket?.close(); clearInterval(timer); chart?.remove(); resizeObserver?.disconnect();});
+onUnmounted(() => {pauseReplay(); quoteSocket?.close(); socket?.close(); clearInterval(timer); chart?.remove(); resizeObserver?.disconnect();});
 </script>
 
 <template>
@@ -132,7 +149,7 @@ onUnmounted(() => {pauseReplay(); socket?.close(); clearInterval(timer); chart?.
     <nav class="topbar"><div class="brand-mark">✦</div><div class="brand-name">NOVA<span>TERMINAL</span></div><div class="nav-divider"></div><span class="nav-caption">MARKET INTELLIGENCE / WORKSTATION</span><div class="nav-spacer"></div><span class="market-chip"><span class="live-dot"></span> AAPL · NASDAQ</span><span class="nav-version">v 4.2</span></nav>
     <header><div><p class="eyebrow">/ STRATEGY OPERATIONS CENTER &nbsp;·&nbsp; ASSIGNMENT 4.2</p><h1>Trade smarter<span class="headline-period">.</span><br/><span class="gradient-title">See further.</span></h1><p>Apple Inc. <span class="header-separator">/</span> NASDAQ: AAPL <span class="header-separator">/</span> 1-minute market observations</p></div><span class="pill">{{ status }}</span></header>
     <div class="section-label"><span>01</span> MARKET TELEMETRY <div class="section-rule"></div> <span class="section-meta">LIVE WORKSPACE</span></div>
-    <section class="metrics">
+    <section class="panel"><h2>Yahoo quote stream</h2><p>{{ quoteStatus }} · Last price: {{ quotePrice }} · Received: {{ quoteReceived }}</p><p>Quote stream is separate from historical OHLCV polling.</p></section><section class="metrics">
       <div><label>DATA SOURCE</label><strong>{{ source }}</strong></div>
       <div><label>FEED MODE</label><strong>{{ mode }}</strong></div>
       <div><label>LAST RECEIVED</label><strong>{{ receivedAt }}</strong></div>
