@@ -10,6 +10,8 @@ def model_reply(messages):
     if not key:
         raise RuntimeError("AI service not configured")
     payload = {"model": os.getenv("OPENAI_TEXT_MODEL", "gpt-4o-mini"), "messages": messages}
+    if messages and "Return JSON with decision" in messages[0].get("content", ""):
+        payload["response_format"] = {"type": "json_object"}
     req = urllib.request.Request("https://api.openai.com/v1/chat/completions",
         data=json.dumps(payload).encode(), headers={"Authorization": "Bearer "+key,
         "Content-Type": "application/json"})
