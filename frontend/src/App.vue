@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue';
-import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts';
+import { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } from 'lightweight-charts';
 
 const chartContainer = ref(null);
 const status = ref('Connecting');
@@ -24,7 +24,7 @@ const replayError = ref('');
 const quoteStatus = ref('Connecting');
 const quotePrice = ref('—');
 const quoteReceived = ref('—');
-let shortSeries, longSeries;
+let shortSeries, longSeries, signalMarkers;
 let chart, candleSeries, volumeSeries, socket, timer, resizeObserver;
 
 async function runSimulation() {
@@ -39,6 +39,7 @@ async function runSimulation() {
     const toPoints = (key) => data.indicators.filter(r => r[key] !== null).map(r => ({time:Math.floor(new Date(r.time).getTime()/1000),value:r[key]}));
     shortSeries?.setData(toPoints('short_sma'));
     longSeries?.setData(toPoints('long_sma'));
+    signalMarkers?.setMarkers(data.indicators.filter(r => r.signal !== 'HOLD').map(r => ({time:Math.floor(new Date(r.time).getTime()/1000), position:r.signal === 'BUY' ? 'belowBar' : 'aboveBar', shape:r.signal === 'BUY' ? 'arrowUp' : 'arrowDown', color:r.signal === 'BUY' ? '#22c55e' : '#ef4444', text:r.signal})));
   } catch (error) { backtestError.value = error.message; }
 }
 
@@ -78,7 +79,7 @@ async function startReplay() {
     replayRows = rows.filter(r => Number(r.is_complete) === 1 || r.is_complete === true).sort((a,b)=>Date.parse(a.candle_time ?? a.time)-Date.parse(b.candle_time ?? b.time));
     if (!replayRows.length) throw new Error('No recorded completed candles available');
     replay.value = true; replayIndex.value = 0; replayTotal.value = replayRows.length;
-    backtest.value = null; shortSeries.setData([]); longSeries.setData([]);
+    backtest.value = null; signalMarkers?.setMarkers([]); shortSeries.setData([]); longSeries.setData([]);
     mode.value = 'Recorded candle playback'; status.value = 'Playback'; message.value = '';
     showCandles([]); stepReplay(); resumeReplay();
   } catch (error) { replayError.value = error.message; pauseReplay(); }
@@ -135,6 +136,7 @@ onMounted(() => {
     timeScale:{timeVisible:true,secondsVisible:false}
   });
   candleSeries = chart.addSeries(CandlestickSeries, {upColor:'#22c55e',downColor:'#ef4444',borderVisible:false,wickUpColor:'#22c55e',wickDownColor:'#ef4444',priceScaleId:'right'});
+  signalMarkers = createSeriesMarkers(candleSeries, []);
   shortSeries = chart.addSeries(LineSeries, {color:'#a78bfa',lineWidth:2,priceScaleId:'right',title:'Short SMA'});
   longSeries = chart.addSeries(LineSeries, {color:'#44d5ff',lineWidth:2,priceScaleId:'right',title:'Long SMA'});
   volumeSeries = chart.addSeries(HistogramSeries, {priceFormat:{type:'volume'},priceScaleId:'volume'});
@@ -182,6 +184,8 @@ onUnmounted(() => {pauseReplay(); quoteSocket?.close(); socket?.close(); clearIn
           <div><label>EQUITY / RETURN</label><strong>${{ backtest.account.total_equity.toLocaleString() }} / {{ backtest.account.total_return_pct }}%</strong></div>
           <div><label>MAX DRAWDOWN</label><strong>{{ backtest.account.max_drawdown_pct }}%</strong></div>
         </div>
+        <h3>Simulated order history</h3>
+        <div class="table-scroll"><table><thead><tr><th>Signal time</th><th>Side</th><th>Status</th><th>Fill time</th></tr></thead><tbody><tr v-for="(order,i) in backtest.orders || []" :key="i"><td>{{ new Date(order.signal_time).toLocaleString() }}</td><td>{{ order.side }}</td><td>{{ order.status }}</td><td>{{ order.fill_time ? new Date(order.fill_time).toLocaleString() : '—' }}</td></tr></tbody></table></div>
         <h3><span class="subsection-index">01 /</span> Trade history <small>Next-bar open fills</small></h3>
         <div class="table-scroll"><table><thead><tr><th>Time</th><th>Side</th><th>Shares</th><th>Fill price</th><th>Fee</th><th>Realized P/L</th><th>Cash after</th></tr></thead>
           <tbody><tr v-for="(trade, i) in backtest.trades" :key="i"><td>{{ new Date(trade.time).toLocaleString() }}</td><td>{{ trade.side }}</td><td>{{ trade.quantity }}</td><td>${{ trade.price.toFixed(2) }}</td><td>${{ trade.fee.toFixed(2) }}</td><td>${{ trade.realized_pnl.toFixed(2) }}</td><td>${{ trade.cash_after.toFixed(2) }}</td></tr></tbody></table></div>
